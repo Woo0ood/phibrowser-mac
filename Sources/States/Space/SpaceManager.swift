@@ -1639,6 +1639,18 @@ final class SpaceManager: ObservableObject {
         return true
     }
 
+    /// Reopen the first Athena-owned browser window when the user brings Phi
+    /// back from its hidden background role. The activation policy promotion
+    /// alone leaves the shell gated by `isAthenaSidebarHidden`, which produces
+    /// a running Dock item with no visible browser window.
+    @MainActor
+    @discardableResult
+    func revealAthenaSidebarOnBrowserReopen() -> Bool {
+        guard let slot = slots.first(where: { $0.isAthenaSidebarHidden }),
+              let controller = slot.visibleController else { return false }
+        return slot.returnSidebarSession(controller)
+    }
+
     func answerReopenDeferredDuringHiddenClose() {
         guard hasReopenDeferredDuringHiddenClose,
               !slots.contains(where: { $0.isShellHiddenForClose }) else { return }

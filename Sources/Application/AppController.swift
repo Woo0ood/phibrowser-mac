@@ -867,6 +867,7 @@ extension ApplicationState {
                 return false
             }
             guard ApplicationState.promoteAthenaBrowser() else { return false }
+            _ = SpaceManager.shared.revealAthenaSidebarOnBrowserReopen()
         }
         let canUseBrowser = !PhiBuildCapabilities.supportsAuthentication
             || ApplicationState.shared.canUseBrowser
