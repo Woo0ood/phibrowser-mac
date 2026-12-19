@@ -7,10 +7,6 @@
 #import "PhiLogging.h"
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
-@protocol PhiPairedUpdateDelegate <NSObject>
-- (BOOL)holdForPairedUpdate:(void (^)(BOOL))completion;
-@end
-
 @interface PhiApplication ()
 @property(nonatomic, assign) BOOL handlingSendEvent;
 @end
@@ -100,11 +96,6 @@
 }
 
 - (void)continueTerminationAfterScreenshotReview {
-    id<PhiPairedUpdateDelegate> delegate = (id)self.delegate;
-    if ([delegate respondsToSelector:@selector(holdForPairedUpdate:)] &&
-        [delegate holdForPairedUpdate:^(BOOL ready) {
-            if (ready) [self requestChromiumTermination];
-        }]) return;
     [self requestChromiumTermination];
 }
 
