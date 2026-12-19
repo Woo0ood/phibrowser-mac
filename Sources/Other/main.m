@@ -41,16 +41,16 @@ int main(int argc, const char * argv[]) {
 #if PHI_OSS_BUILD
         return 47;
 #else
-        // Register the companion as an accessory before LaunchServices sees
-        // the process. Chromium still needs a normal application object for
-        // its hidden bootstrap window, but a delayed policy change lets
-        // macOS publish the background instance as a foreground Phi app.
-        PhiBackgroundApplication *background = [PhiBackgroundApplication sharedApplication];
-        if (![background setActivationPolicy:NSApplicationActivationPolicyAccessory]) return 59;
         if (argc != 2 && !fixture) return 31;
         pid_t launcher = getppid();
         if (!matchesDocumentHost(NO) || launcher != getppid()) return 47;
         if (!fixture && !observeDocumentHost(launcher, ^{ quitUnpromotedBrowser(); })) return 48;
+        // Register the companion as an accessory after the signed parent and
+        // launch role have been validated, but before Chromium starts and
+        // LaunchServices publishes the process. Chromium still needs a normal
+        // application object for its hidden bootstrap window.
+        PhiBackgroundApplication *background = [PhiBackgroundApplication sharedApplication];
+        if (![background setActivationPolicy:NSApplicationActivationPolicyAccessory]) return 59;
 #endif
     }
     BOOL temporarySpace = argc > 1 && !strcmp(argv[1], "--athena-temporary-space");
