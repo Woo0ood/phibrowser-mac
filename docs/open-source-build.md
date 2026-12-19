@@ -314,3 +314,21 @@ can change independently of the companion.
 Run `bash build-scripts/test-athena-installer.sh` for isolated policy checks,
 or pass a signed trial browser with its companion ZIP for an installation
 and reuse test in a temporary directory.
+
+### Signed document helper (2026-12-19)
+
+A paired browser archive uses `build-scripts/build-page-guest.sh` with
+the staged app path and signing identity before signing its outer bundle.
+The helper is separate from the standalone open-source browser entry point.
+It requires the nested-host framework layout and bundle overrides from
+`phi-r158-athena-guest-helper`. The enclosing bundle owns Chromium resources,
+its helper binaries and their Mach rendezvous namespace. The page host's
+actual NSBundle keeps its own LaunchServices identity. Never put an escaping
+framework symlink in the nested bundle. Strict signature checks reject it.
+
+The document helper uses an accessory application and no startup window.
+It admits a signed same-channel Athena parent, an inherited port and a fresh
+private profile, then starts the document pool after AppKit launch. The
+helper has no browser controller or updater. Its direct launch without an
+inherited port must fail. Interactive tabs still belong to their original
+browser process. Test both entry points with `build-scripts/test-athena-page-pool.sh`.
