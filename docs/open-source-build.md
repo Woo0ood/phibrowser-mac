@@ -332,3 +332,15 @@ private profile, then starts the document pool after AppKit launch. The
 helper has no browser controller or updater. Its direct launch without an
 inherited port must fail. Interactive tabs still belong to their original
 browser process. Test both entry points with `build-scripts/test-athena-page-pool.sh`.
+
+### Temporary browser identity (2026-12-19)
+
+The separate `Phi Temporary Space.app` keeps the full browser presentation
+code for explicit handback. Build it from the same browser executable before
+signing the outer app. It has no registered URL schemes and the only accepted
+launch is an authenticated temporary Space. Its identifier ends in
+`.temporary-space`. Use a dedicated temporary listener on the paired
+framework (capability bit 5) and the same direct-child identity on the
+control socket. Keep the daily browser listener pinned to the daily browser.
+The helper shares the outer app's Framework and has its own temporary data
+directory. Closing Athena still ends that private browsing session.

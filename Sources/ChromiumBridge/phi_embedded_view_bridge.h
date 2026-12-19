@@ -15,6 +15,8 @@ typedef NS_OPTIONS(NSUInteger, PhiEmbeddedViewCapability) {
   PhiEmbeddedViewDocumentPool = 1 << 1,
   PhiEmbeddedViewPairedSurface = 1 << 2,
   PhiEmbeddedViewDevelopmentChat = 1 << 3,
+  PhiEmbeddedViewAnswerVisuals = 1 << 4,
+  PhiEmbeddedViewTemporaryHost = 1 << 5,
 };
 
 // Called on the main thread. Reply once on that thread with raw bytes, or
@@ -47,6 +49,10 @@ typedef void (^PhiEmbeddedViewSend)(NSString* method,
                                service:(NSString*)service;
 + (nullable instancetype)listenInView:(NSView*)parent
                               service:(NSString*)service;
+// Select the separately signed temporary browser only for a child launched
+// and verified by the host. No caller-supplied signing identifier is accepted.
++ (nullable instancetype)listenInTemporaryView:(NSView*)parent
+                                      service:(NSString*)service;
 - (void)invalidateConnection;
 
 // Disposable browser. Each open returns a child that retains the pool and

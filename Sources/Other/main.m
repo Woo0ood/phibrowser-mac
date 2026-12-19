@@ -48,6 +48,9 @@ int main(int argc, const char * argv[]) {
 #endif
     }
     BOOL temporarySpace = argc > 1 && !strcmp(argv[1], "--athena-temporary-space");
+    // A temporary browser is never a default browser or a direct launch
+    // target. Only enter its authenticated, isolated profile path.
+    if ([NSBundle.mainBundle.bundleIdentifier hasSuffix:@".temporary-space"] && !temporarySpace) return 31;
     BOOL pageGuest = argc > 1 && !strcmp(argv[1], "--athena-page-guest");
 #if ATHENA_LIVE_QA
     BOOL liveCheck = argc > 1 && !strcmp(argv[1], "--athena-live-check");

@@ -55,6 +55,7 @@ static inline Class<PhiGuestViewProvider> _Nullable PhiEmbeddedViewProvider(NSUI
 static inline NSString * _Nullable PhiDocumentHostIdentifier(void) {
     NSString *own = NSBundle.mainBundle.bundleIdentifier;
     if ([own hasSuffix:@".page-guest"]) own = [own substringToIndex:own.length - @".page-guest".length];
+    if ([own hasSuffix:@".temporary-space"]) own = [own substringToIndex:own.length - @".temporary-space".length];
     if ([own isEqualToString:@"com.phibrowser.canary.Mac"]) return @"com.phibrowser.canary.athena";
     if ([own isEqualToString:@"com.phibrowser.Mac"]) return @"com.phibrowser.athena";
     return nil;
