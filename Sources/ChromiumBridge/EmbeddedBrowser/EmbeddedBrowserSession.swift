@@ -19,6 +19,13 @@ final class EmbeddedBrowserSession {
     private var pendingSidebarSpaces: [String: (id: String, store: UUID)] = [:]
     private var presentation: EmbeddedPresentation?
 
+    /// Athena's ordinary web pages live in the hidden Phi window. Page Guest
+    /// documents are owned by a separate process and are deliberately absent
+    /// from this count.
+    var hasActiveAthenaPages: Bool {
+        !sidebarTabs.isEmpty || !pendingSidebarSpaces.isEmpty
+    }
+
     init(channel: AgentDirectChannelRegistry) {
         self.channel = channel
         presentation = EmbeddedPresentation(self)

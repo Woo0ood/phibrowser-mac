@@ -5,6 +5,7 @@
 
 #import "PhiApplication.h"
 #import "PhiLogging.h"
+#import "Phi-Swift.h"
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
 @interface PhiApplication ()
@@ -82,6 +83,10 @@
 
 - (void)terminate:(id)sender {
     if (self.hasModalPresentationBlockingTermination) {
+        return;
+    }
+    if ([AppController.shared respondsToSelector:@selector(confirmAthenaPagesBeforeQuit)] &&
+        ![AppController.shared confirmAthenaPagesBeforeQuit]) {
         return;
     }
     // Native image documents must finish writes and review edits before browser teardown begins.

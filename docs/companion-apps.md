@@ -602,6 +602,13 @@ Hidden daily browsers quit gracefully if the parent exits. Sparkle starts only a
 Each sidebar session keeps its own shell hidden even when the daily browser
 already has a foreground window. Only an explicit return releases that
 session's visibility restriction.
+If a person quits Phi while Athena still owns ordinary sidebar pages, Phi asks
+for confirmation before Chromium begins tearing down its windows. Choosing to
+keep Phi open preserves those live pages. Choosing to quit disconnects them;
+Phi does not relaunch a hidden browser. The warning excludes Page Guest
+documents because they have their own process and lifecycle. A paired update
+drains Athena first and skips the ordinary quit warning, so the companion and
+its Framework restart together.
 
 For isolated signed QA builds with `ATHENA_LIVE_QA`, the verified parent
 can append `--user-data-dir=/absolute/AthenaPage-…/profile` to the

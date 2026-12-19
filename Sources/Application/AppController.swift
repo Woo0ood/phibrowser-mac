@@ -113,6 +113,7 @@ extension ApplicationState {
     private var screenshotExportTerminationTask: Task<Void, Never>?
     private var hasFinishedLaunching = false
     private var pendingBrowserReopen = false
+    private var confirmedAthenaQuit = false
     private var crashFeedbackCoordinator: CrashFeedbackCoordinator?
     /// Cached in `applicationWillFinishLaunching`; weak — owned by `ChromiumLauncher`, not AppController.
     private weak var chromiumBridge: (any PhiChromiumBridgeProtocol)?
@@ -146,6 +147,40 @@ extension ApplicationState {
         // A URL may arrive before applicationDidFinishLaunching sets up updates.
         if hasFinishedLaunching && !ApplicationState.launchRole.isDisposable && updater == nil { setupSparkle() }
         #endif
+    }
+
+    /// A normal Phi quit destroys the WebContents in Athena's hidden window.
+    /// Give the person a chance to keep Phi alive when that would disconnect
+    /// a page they are using in Athena. Paired updates drain Athena through
+    /// `holdForPairedUpdate` and skip this user-quit warning.
+    @MainActor
+    @objc(confirmAthenaPagesBeforeQuit)
+    func confirmAthenaPagesBeforeQuit() -> Bool {
+        if confirmedAthenaQuit { return true }
+        guard AgentDirectChannelRegistry.shared.hasActiveAthenaPages else { return true }
+        #if ATHENA_CANARY_TRIAL
+        guard pairedUpdate == .idle else { return true }
+        #endif
+        let alert = NSAlert()
+        alert.messageText = NSLocalizedString(
+            "athena.quit.pages.title",
+            value: "Athena is using Phi",
+            comment: "Quit warning when Athena has embedded Phi pages")
+        alert.informativeText = NSLocalizedString(
+            "athena.quit.pages.message",
+            value: "If you quit Phi, the pages currently open in Athena will disconnect.",
+            comment: "Quit warning when Athena has embedded Phi pages")
+        alert.addButton(withTitle: NSLocalizedString(
+            "athena.quit.pages.continue",
+            value: "Quit Phi",
+            comment: "Continue quitting Phi while Athena has embedded pages"))
+        alert.addButton(withTitle: NSLocalizedString(
+            "athena.quit.pages.cancel",
+            value: "Keep Phi Open",
+            comment: "Cancel quitting Phi while Athena has embedded pages"))
+        let confirmed = alert.runModal() == .alertFirstButtonReturn
+        confirmedAthenaQuit = confirmed
+        return confirmed
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -759,6 +794,9 @@ extension ApplicationState {
     
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         AppLogInfo("-----------------------------  Quitting: \(Self.makeClientString()) ------------------------------")
+        if !MainActor.assumeIsolated({ confirmAthenaPagesBeforeQuit() }) {
+            return .terminateCancel
+        }
         // Note: on Cmd+Q this fires AFTER Chromium's window teardown; the restore
         // snapshot is frozen earlier, in phiWillTryToTerminateApplicationNotification.
         // Re-assert here as a backstop for any quit path that reaches this hook.
@@ -1709,6 +1747,7 @@ extension ApplicationState {
 
     @MainActor
     @objc func phiDidCancelTerminateApplicationNotification(_ notification: Notification) {
+        confirmedAthenaQuit = false
         #if ATHENA_CANARY_TRIAL
         if pairedUpdate == .released {
             cancelPairedUpdate()
