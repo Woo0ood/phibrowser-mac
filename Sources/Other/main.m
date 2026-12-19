@@ -50,7 +50,11 @@ int main(int argc, const char * argv[]) {
         // LaunchServices publishes the process. Chromium still needs a normal
         // application object for its hidden bootstrap window.
         PhiBackgroundApplication *background = [PhiBackgroundApplication sharedApplication];
-        if (![background setActivationPolicy:NSApplicationActivationPolicyAccessory]) return 59;
+        // AppKit may reject the policy change before NSApplicationMain has
+        // established the application run loop. PhiChromiumCoordinator
+        // applies the same policy again during normal initialization, so a
+        // false result here must not abort the authenticated background role.
+        (void)[background setActivationPolicy:NSApplicationActivationPolicyAccessory];
 #endif
     }
     BOOL temporarySpace = argc > 1 && !strcmp(argv[1], "--athena-temporary-space");
