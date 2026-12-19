@@ -344,3 +344,24 @@ framework (capability bit 5) and the same direct-child identity on the
 control socket. Keep the daily browser listener pinned to the daily browser.
 The helper shares the outer app's Framework and has its own temporary data
 directory. Closing Athena still ends that private browsing session.
+
+### Paired updates (2026-12-19)
+
+In the Athena Canary trial, Sparkle can commit a download when the browser
+quits, including a Dock quit. Track installation intent separately from
+the download status. AppKit's final termination callback is insufficient
+because Chromium can finish the process first. The application gates
+forwarding to Chromium, serializes with companion installation, requests
+normal termination of the verified companion and waits for its two nested
+hosts to exit. Refusal or timeout must not result in a forced termination.
+
+Only an Athena instance stopped by this sequence leaves a one-shot resume
+request. A visible browser startup consumes it after the usual launch and
+account checks. The existing opt-out is respected. In basic mode a previously
+running independent Athena can resume without enabling the browser integration.
+Local paired trials do not start an updater.
+
+For an isolated Sparkle exercise, use a dedicated VM and test-only feed.
+Verify both install on quit and interactive relaunch with a signed prior
+version. Check the new version and the order of process registrations.
+A successful download does not demonstrate either behavior.

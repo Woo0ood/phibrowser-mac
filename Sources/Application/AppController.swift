@@ -112,6 +112,7 @@ extension ApplicationState {
     private var pendingHotKioskPresentationWorkItem: DispatchWorkItem?
     private var screenshotExportTerminationTask: Task<Void, Never>?
     private var hasFinishedLaunching = false
+    private var pendingBrowserReopen = false
     private var crashFeedbackCoordinator: CrashFeedbackCoordinator?
     /// Cached in `applicationWillFinishLaunching`; weak — owned by `ChromiumLauncher`, not AppController.
     private weak var chromiumBridge: (any PhiChromiumBridgeProtocol)?
@@ -185,6 +186,13 @@ extension ApplicationState {
         #endif
         ChromiumLauncher.sharedInstance().bridge?.applicationDidFinishLaunching(notification)
         hasFinishedLaunching = true
+        if pendingBrowserReopen {
+            pendingBrowserReopen = false
+            DispatchQueue.main.async { [weak self] in
+                guard let self, ApplicationState.isAthenaBackgroundHidden else { return }
+                _ = self.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+            }
+        }
         MainActor.assumeIsolated { tabArchiveCoordinator.start() }
         #if PHI_OSS_BUILD
         ChromiumLauncher.sharedInstance().bridge?.setMetricsReportingEnabled(false) { effectiveEnabled in
@@ -306,7 +314,14 @@ extension ApplicationState {
         kioskGlobalShortcutRegistrar.start()
         
         #if ATHENA_CANARY_TRIAL
-        if permitsSentinelLaunch { reconcileTrialAthenaSession() }
+        if permitsSentinelLaunch {
+            reconcileTrialAthenaSession()
+            if !ApplicationState.isAthenaBackgroundHidden,
+               UserDefaults.standard.string(forKey: Self.resumeAthenaKey) != nil {
+                UserDefaults.standard.removeObject(forKey: Self.resumeAthenaKey)
+                requestTrialAthena(.resumeAfterUpdate)
+            }
+        }
         #else
         if permitsSentinelLaunch,
            ApplicationState.shared.isAuthenticated {
@@ -327,6 +342,67 @@ extension ApplicationState {
     }
 
     #if ATHENA_CANARY_TRIAL
+    @MainActor var pairedUpdate = PairedUpdateState.idle
+    @MainActor private var pendingPairedQuit: Task<Void, Never>?
+    private static let resumeAthenaKey = "PhiResumeAthenaAfterPairedUpdate"
+
+    @MainActor
+    func cancelPairedUpdate() {
+        let restore = pairedUpdate == .released && UserDefaults.standard.string(forKey: Self.resumeAthenaKey) != nil
+        pairedUpdate = pairedUpdate.next(.cancelled)
+        pendingPairedQuit?.cancel()
+        if restore {
+            UserDefaults.standard.removeObject(forKey: Self.resumeAthenaKey)
+            requestTrialAthena(.resumeAfterUpdate)
+        }
+    }
+
+    // Chromium can quit without calling applicationShouldTerminate. Hold
+    // the original request before forwarding it into the browser.
+    @MainActor @objc(holdForPairedUpdate:)
+    func holdForPairedUpdate(_ completion: @escaping (Bool) -> Void) -> Bool {
+        guard pairedUpdate == .staged else { return pairedUpdate == .draining }
+        pairedUpdate = pairedUpdate.next(.terminate)
+        trialAthenaSessionGeneration += 1
+        trialAthenaPreparation?.cancel()
+        let previous = trialAthenaOperation
+        pendingPairedQuit = Task { @MainActor in
+            defer { pendingPairedQuit = nil }
+            var stopped = false
+            do {
+                await previous?.value
+                try Task.checkCancellation()
+                stopped = try await stopTrialAthena()
+                let identifiers = [AthenaCanaryInstaller.identifier,
+                                   "com.phibrowser.canary.Mac.page-guest",
+                                   "com.phibrowser.canary.Mac.temporary-space"]
+                let deadline = ContinuousClock.now + .seconds(10)
+                while identifiers.contains(where: { id in
+                    NSRunningApplication.runningApplications(withBundleIdentifier: id).contains { !$0.isTerminated }
+                }) {
+                    guard ContinuousClock.now < deadline else { throw POSIXError(.ETIMEDOUT) }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                try Task.checkCancellation()
+                guard pairedUpdate == .draining else { throw CancellationError() }
+                if stopped {
+                    UserDefaults.standard.set(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion"),
+                                              forKey: Self.resumeAthenaKey)
+                }
+                pairedUpdate = pairedUpdate.next(.drained)
+                AppLogInfo("Paired update: companion and its hosts have exited")
+                completion(true)
+            } catch {
+                pairedUpdate = pairedUpdate.next(.refused)
+                AppLogWarn("Paired update: companion quit did not complete")
+                completion(false)
+                if stopped { requestTrialAthena(.resumeAfterUpdate) }
+                reportTrialAthenaQuitFailure()
+            }
+        }
+        return true
+    }
+
     private var trialAthenaOperation: Task<Void, Never>?
     private var trialAthenaPreparation: Task<AthenaCanaryInstaller.Prepared, Error>?
     private var trialAthenaSessionGeneration = 0
@@ -378,13 +454,23 @@ extension ApplicationState {
     }
 
     enum TrialAthenaRequest {
-        case installOnly, startInBackground, openWindow, quit
+        case installOnly, startInBackground, openWindow, quit, resumeAfterUpdate
+
+        @MainActor var mayStart: Bool {
+            // Restore an independently running companion even in basic mode.
+            // This never enables Sidecar, grants a session or changes the mode.
+            if self == .resumeAfterUpdate && PhiPreferences.AthenaSettings.mode == .basic {
+                return true
+            }
+            return PhiPreferences.AthenaSettings.athenaActive
+        }
     }
 
     /// Athena stops its Runner asynchronously on quit. Serialize requests so
     /// switching it back on waits for the previous instance to finish exiting.
     @MainActor
     func requestTrialAthena(_ request: TrialAthenaRequest) {
+        guard pairedUpdate.permitsLaunch else { return }
         if request == .quit {
             trialAthenaSessionGeneration += 1
             trialAthenaPreparation?.cancel()
@@ -402,7 +488,7 @@ extension ApplicationState {
                 }
                 return
             }
-            guard generation == trialAthenaSessionGeneration, PhiPreferences.AthenaSettings.athenaActive else { return }
+            guard generation == trialAthenaSessionGeneration, request.mayStart else { return }
             let preparation = Task.detached(priority: .userInitiated) {
                 try await AthenaCanaryInstaller.prepare(runningInstance: {
                     await self.runningTrialAthena()
@@ -418,7 +504,7 @@ extension ApplicationState {
             }
             do {
                 let prepared = try await preparation.value
-                guard generation == trialAthenaSessionGeneration, PhiPreferences.AthenaSettings.athenaActive,
+                guard generation == trialAthenaSessionGeneration, request.mayStart,
                       request != .installOnly || prepared.stoppedOlderInstance else { return }
                 let configuration = NSWorkspace.OpenConfiguration()
                 if request != .openWindow {
@@ -435,7 +521,7 @@ extension ApplicationState {
                 }
                 _ = try await NSWorkspace.shared.openApplication(at: prepared.url, configuration: configuration)
             } catch {
-                guard generation == trialAthenaSessionGeneration, PhiPreferences.AthenaSettings.athenaActive else { return }
+                guard generation == trialAthenaSessionGeneration, request.mayStart else { return }
                 AppLogError("Athena preparation or launch failed: \(error)")
                 if case AthenaCanaryInstaller.Failure.newerIncompatibleCompanion = error {
                     reportTrialAthenaError(NSLocalizedString("settings.athena.newerIncompatible",
@@ -686,6 +772,9 @@ extension ApplicationState {
             MainActor.assumeIsolated { resumeTerminationAfterConfirmedExports() }
             return .terminateLater
         }
+        #if ATHENA_CANARY_TRIAL
+        if MainActor.assumeIsolated({ holdForPairedUpdate { sender.reply(toApplicationShouldTerminate: $0) } }) { return .terminateLater }
+        #endif
         return .terminateNow
     }
     
@@ -705,6 +794,9 @@ extension ApplicationState {
         }
         guard Self.inFlightBookmarkExportWrites == 0 else { return }
         Self.bookmarkExportTerminationPending = false
+        #if ATHENA_CANARY_TRIAL
+        if holdForPairedUpdate({ NSApp.reply(toApplicationShouldTerminate: $0) }) { return }
+        #endif
         NSApp.reply(toApplicationShouldTerminate: true)
     }
 
@@ -731,8 +823,12 @@ extension ApplicationState {
         }
         if ApplicationState.isAthenaBackgroundHidden {
             // A temporary Space is only exposed through explicit handback.
-            guard ApplicationState.launchRole.promotesOnReopen, hasFinishedLaunching,
-                  ApplicationState.promoteAthenaBrowser() else { return false }
+            guard ApplicationState.launchRole.promotesOnReopen else { return false }
+            guard hasFinishedLaunching else {
+                pendingBrowserReopen = true
+                return false
+            }
+            guard ApplicationState.promoteAthenaBrowser() else { return false }
         }
         let canUseBrowser = !PhiBuildCapabilities.supportsAuthentication
             || ApplicationState.shared.canUseBrowser
@@ -1613,6 +1709,12 @@ extension ApplicationState {
 
     @MainActor
     @objc func phiDidCancelTerminateApplicationNotification(_ notification: Notification) {
+        #if ATHENA_CANARY_TRIAL
+        if pairedUpdate == .released {
+            cancelPairedUpdate()
+            pairedUpdate = pairedUpdate.next(.stage)
+        }
+        #endif
         // Posted (synchronously, main thread) by phi_app_controller_mac.mm when a
         // beforeunload prompt answered "stay" calls off a quit it had announced
         // above. No window has closed by then — Chromium asks every window's
