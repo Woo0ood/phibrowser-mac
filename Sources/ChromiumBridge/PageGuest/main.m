@@ -89,7 +89,9 @@ int main(int argc, const char *argv[]) {
             "--no-startup-window", "--no-first-run", "--no-default-browser-check",
             "--disable-features=PhiContentSurface", "--disable-extensions",
             "--phi-no-embed-extensions", "--disable-sync", "--disable-background-networking",
-            "--disable-backgrounding-occluded-windows", NULL
+            // Athena owns macOS notifications. The document guest must never
+            // request a separate Web Notifications permission or App Shim.
+            "--disable-notifications", "--disable-backgrounding-occluded-windows", NULL
         };
         return entry((int)(sizeof(arguments) / sizeof(arguments[0])) - 1, arguments);
     }
